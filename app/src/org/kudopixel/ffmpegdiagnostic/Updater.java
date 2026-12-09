@@ -26,14 +26,14 @@ final class Updater {
                     a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));
                 }).show();return;
         }
-        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("application/vnd.android.package-archive");i.addCategory(Intent.CATEGORY_OPENABLE);
+        Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);i.addCategory(Intent.CATEGORY_OPENABLE);
         a.startActivityForResult(i,8);
     }
     static void install(Activity a,Uri uri,Executor worker){
         if(uri==null)return;
         Toast.makeText(a,"Checking update…",Toast.LENGTH_SHORT).show();
         worker.execute(()->{
-            File tmp=null;int id=-1;PackageInstaller pi=a.getPackageManager().getPackageInstaller();
+            File tmp=null;int id=-1;String stage="Read update";PackageInstaller pi=a.getPackageManager().getPackageInstaller();
             try{
                 tmp=File.createTempFile("base-update-",".apk",a.getCacheDir());
                 try(InputStream in=a.getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(tmp)){
@@ -41,6 +41,7 @@ final class Updater {
                     byte[] buf=new byte[32768];int n,total=0;
                     while((n=in.read(buf))!=-1){total+=n;if(total>MAX)throw new IOException("Expected a small base APK, not the complete engine");out.write(buf,0,n);}
                 }
+                stage="Validate update";
                 PackageManager pm=a.getPackageManager();
                 PackageInfo old=pm.getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);
                 PackageInfo next=pm.getPackageArchiveInfo(tmp.getAbsolutePath(),PackageManager.GET_SIGNATURES);
@@ -58,15 +59,23 @@ final class Updater {
                 PackageInstaller.SessionParams p=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_INHERIT_EXISTING);
                 p.setAppPackageName(a.getPackageName());p.setSize(tmp.length());
                 if(Build.VERSION.SDK_INT>=31)p.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+                stage="Create install session";
                 id=pi.createSession(p);
-                try(PackageInstaller.Session s=pi.openSession(id);InputStream in=new FileInputStream(tmp);OutputStream out=s.openWrite("base.apk",0,tmp.length())){
-                    byte[] buf=new byte[32768];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);s.fsync(out);out.close();
+                try(PackageInstaller.Session s=pi.openSession(id)){
+                    stage="Write base APK";
+                    try(InputStream in=new FileInputStream(tmp);OutputStream out=s.openWrite("base.apk",0,tmp.length())){
+                        byte[] buf=new byte[32768];int n;long written=0;while((n=in.read(buf))!=-1){out.write(buf,0,n);written+=n;}
+                        if(written!=tmp.length())throw new IOException("Incomplete APK write");
+                        stage="Sync install session";s.fsync(out);
+                        stage="Close APK stream";
+                    }
+                    stage="Commit install session";
                     Intent callback=new Intent(a,UpdateReceiver.class).setAction(a.getPackageName()+".UPDATE_RESULT");
                     int flags=PendingIntent.FLAG_UPDATE_CURRENT;if(Build.VERSION.SDK_INT>=31)flags|=PendingIntent.FLAG_MUTABLE;
                     s.commit(PendingIntent.getBroadcast(a,id,callback,flags).getIntentSender());
                 }
                 id=-1;
-            }catch(Exception e){if(id!=-1)try{pi.abandonSession(id);}catch(Exception ignored){}String msg=e.toString();a.runOnUiThread(()->Toast.makeText(a,msg,Toast.LENGTH_LONG).show());}
+            }catch(Exception e){if(id!=-1)try{pi.abandonSession(id);}catch(Exception ignored){}String msg=stage+": "+e.toString();android.util.Log.e("DiagnosticUpdater",msg,e);a.runOnUiThread(()->new AlertDialog.Builder(a).setTitle("Update failed").setMessage(msg).setPositiveButton("OK",null).show());}
             finally{if(tmp!=null)tmp.delete();}
         });
     }

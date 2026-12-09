@@ -131,8 +131,8 @@ public class MediaActivity extends Activity {
             if(file==null){status.setText("Output unavailable");finishJob();return;}
             status.setText("Saving output…");cancel.setEnabled(false);
             worker.execute(()->{
-                String error=null;try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(dest,"wt")){if(out==null)throw new IOException("Destination unavailable");copy(in,out);}catch(Exception e){error=e.toString();}
-                final String msg=error;file.delete();completed=null;runOnUiThread(()->{status.setText(msg==null?"Output saved":"Save failed");if(msg!=null)details.setText(msg);finishJob();});
+                String error=null;try{SafOutput.write(getContentResolver(),dest,()->new FileInputStream(file),file.length());}catch(Exception e){error=e.toString();}
+                final String msg=error;if(msg==null){file.delete();completed=null;}runOnUiThread(()->{status.setText(msg==null?"Output saved":"Save failed");if(msg!=null){details.setText(msg);new android.app.AlertDialog.Builder(this).setTitle("Save failed").setMessage(msg).setPositiveButton("Retry",(d,w)->{Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.setType(selected[5]);save.addCategory(Intent.CATEGORY_OPENABLE);save.putExtra(Intent.EXTRA_TITLE,basename(filename)+"."+selected[2]);startActivityForResult(save,22);}).setNegativeButton("Discard",(d,w)->{file.delete();completed=null;finishJob();}).setCancelable(false).show();}else finishJob();});
             });
         }
     }

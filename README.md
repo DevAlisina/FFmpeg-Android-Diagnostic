@@ -23,3 +23,7 @@ FFmpeg SDK is GPL v3 or later. The upstream license notices are included in the 
 ## Media converter
 
 The Base contains a direct libavformat/libavcodec/libswscale/libswresample pipeline, not the FFmpeg CLI. Supports H.264/H.265 software and MediaCodec, VP9/AV1, AAC/MP3/Opus/Vorbis/FLAC/PCM, stream-copy remux, video-only output, audio extraction, maximum width, frame-rate limit, quality and bitrate. Only the primary video/audio streams are selected; subtitles, chapters, rotation metadata, precise A/V timestamp preservation and advanced filter graphs are not yet supported. SAF input and output are staged in private seekable cache files for container compatibility; enough free storage is needed for both. Source is never overwritten directly. Save errors may leave a partial destination document. No external app dependencies or engine changes. Same engine identity and versionCode allow base-only updates.
+
+## Update and document I/O
+
+The installer closes its APK stream exactly once before committing the session, and reports the failing stage. SAF exports use an owned ParcelFileDescriptor stream and retry supported write modes. If an older installed updater fails, bootstrap this Base using `adb install-multiple -r -p org.kudopixel.ffmpegdiagnostic base.apk` while retaining the engine split. The new updater cannot repair itself before installation. Device validation is required.
