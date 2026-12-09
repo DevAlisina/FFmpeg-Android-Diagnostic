@@ -1,0 +1,1 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.kudopixel.ffmpegdiagnostic" split="engine" android:versionCode="1" android:versionName="1.0-dev"><uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35"/><application android:hasCode="false" android:extractNativeLibs="true"/></manifest>
