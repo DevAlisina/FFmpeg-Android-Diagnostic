@@ -35,6 +35,10 @@ public class MediaActivity extends Activity {
     private volatile boolean cancelled;
     private boolean busy;
     private Uri source;
+    private final java.util.ArrayDeque<Uri> batchQueue=new java.util.ArrayDeque<>();
+    private boolean batchMode;
+    private int batchDone;
+    private boolean openAdvanced;
     private String filename="media";
     private TextView fileLabel,status,details;
     private Spinner format,size,rate,quality,videoRate,audioRate,container,videoEncoder,audioEncoder;
@@ -110,6 +114,11 @@ public class MediaActivity extends Activity {
             new android.app.AlertDialog.Builder(this).setTitle(name).setView(form).setNegativeButton("Cancel",null).setPositiveButton("Apply",(d,w)->{StringBuilder b=new StringBuilder();for(java.util.Map.Entry<String,String> e:selected.entrySet()){if(b.length()>0)b.append('\n');b.append(e.getKey()).append('=').append(e.getValue());}target.setText(b.toString());}).show();
         }catch(Exception e){details.setText(e.toString());}
     }
+    private void filterPresets(EditText target,boolean video){
+        String[] labels=video?new String[]{"Rotate 90°","Flip horizontal","Crop center","Grayscale","Denoise","Sharpen","Fade in","Reverse (memory intensive)"}:new String[]{"Loudness normalization","High-pass","Low-pass","Noise reduction","Equalizer","Tempo 1.25×","Fade in","Reverse (memory intensive)"};
+        String[] values=video?new String[]{"transpose=1","hflip","crop=iw/2:ih/2","hue=s=0","hqdn3d","unsharp","fade=t=in:st=0:d=1","reverse"}:new String[]{"loudnorm","highpass=f=80","lowpass=f=12000","afftdn","equalizer=f=1000:t=q:w=1:g=3","atempo=1.25","afade=t=in:st=0:d=1","areverse"};
+        new android.app.AlertDialog.Builder(this).setTitle("Filter presets").setItems(labels,(d,n)->{String old=value(target);target.setText(old+(old.isEmpty()?"":",")+values[n]);}).show();
+    }
     private void filterPicker(EditText target){
         try{
             String[] filters=names(catalog.getJSONArray("filters"),false);
@@ -121,9 +130,10 @@ public class MediaActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        String tool=getIntent().getStringExtra("tool");batchMode="batch".equals(tool);openAdvanced="video".equals(tool)||"audio".equals(tool)||"filters".equals(tool);
         ScrollView scroll=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(20),dp(16),dp(20),dp(24));scroll.addView(root);setContentView(scroll);
-        TextView title=label(root,"Media converter");title.setTextSize(26);
-        choose=button(root,"Select media");fileLabel=label(root,"No file selected");
+        TextView title=label(root,batchMode?"Batch conversion":"video".equals(tool)?"Video editing":"audio".equals(tool)?"Audio processing":"filters".equals(tool)?"Filter chains":"Media converter");title.setTextSize(26);
+        choose=button(root,batchMode?"Select media files":"Select media");fileLabel=label(root,"No file selected");
         String[] names=new String[PRESETS.length];for(int i=0;i<names.length;i++)names[i]=PRESETS[i][0];
         format=spinner(root,"Output format",names);
         size=spinner(root,"Maximum video width","Original","1920 px","1280 px","854 px","640 px","426 px");
@@ -150,17 +160,21 @@ public class MediaActivity extends Activity {
         startTime=field(configuration,"Start time (seconds)","0",false);endTime=field(configuration,"End time (seconds)","End of file",false);
         videoFilters=field(configuration,"Video filter chain","eq=contrast=1.1,hflip",true);
         button(configuration,"Browse video filters").setOnClickListener(v->filterPicker(videoFilters));
+        button(configuration,"Video filter presets").setOnClickListener(v->filterPresets(videoFilters,true));
         audioFilters=field(configuration,"Audio filter chain","volume=0.8",true);
         button(configuration,"Browse audio filters").setOnClickListener(v->filterPicker(audioFilters));
+        button(configuration,"Audio filter presets").setOnClickListener(v->filterPresets(audioFilters,false));
         metadata=new CheckBox(this);metadata.setText("Copy container metadata");metadata.setChecked(true);configuration.addView(metadata);
-        configuration.setVisibility(View.GONE);
+        configuration.setVisibility(openAdvanced?View.VISIBLE:View.GONE);
+        if("audio".equals(tool)){format.setSelection(9);audioFilters.setHint("loudnorm,highpass=f=80");}
+        if("video".equals(tool))videoFilters.setHint("crop=iw/2:ih/2,transpose=1");
         Button advancedButton=button(root,"Advanced settings");advancedButton.setOnClickListener(v->configuration.setVisibility(configuration.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
         run=button(root,"Convert");run.setEnabled(false);cancel=button(root,"Cancel");cancel.setEnabled(false);
         progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(100);root.addView(progress);
         status=label(root,"Ready");details=label(root,"");details.setTextIsSelectable(true);
-        choose.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"video/*","audio/*","image/*","application/octet-stream"});i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,21);});
-        run.setOnClickListener(v->start());
-        cancel.setOnClickListener(v->{cancelled=true;nativeCancel();status.setText("Cancelling…");});
+        choose.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"video/*","audio/*","image/*","application/octet-stream"});i.addCategory(Intent.CATEGORY_OPENABLE);if(batchMode)i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);startActivityForResult(i,21);});
+        run.setOnClickListener(v->{batchDone=0;start();});
+        cancel.setOnClickListener(v->{cancelled=true;batchQueue.clear();nativeCancel();status.setText("Cancelling…");});
         format.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?>p,View v,int pos,long id){refresh();}});
         videoRate.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?>p,View v,int pos,long id){refresh();}});
         try{
@@ -218,6 +232,8 @@ public class MediaActivity extends Activity {
             finally{if(in!=null)in.delete();if(out!=null)out.delete();}
         });
     }
+    private String displayName(Uri uri){try(Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)return c.getString(0);}catch(Exception ignored){}return "media";}
+    private void nextBatch(){finishJob();if(batchMode&&!batchQueue.isEmpty()&&!cancelled){batchDone++;source=batchQueue.removeFirst();filename=displayName(source);fileLabel.setText(filename+" · "+(batchQueue.size()+1)+" remaining");start();}}
     private String basename(String name){int i=name.lastIndexOf('.');return (i>0?name.substring(0,i):name).replace('/','_');}
     private void copy(InputStream in,OutputStream out)throws IOException{
         byte[] buf=new byte[128*1024];int n;while((n=in.read(buf))!=-1){if(cancelled)throw new InterruptedIOException("Cancelled");out.write(buf,0,n);}out.flush();
@@ -227,10 +243,12 @@ public class MediaActivity extends Activity {
     @Override protected void onActivityResult(int req,int result,Intent data){
         super.onActivityResult(req,result,data);
         if(req==21&&result==RESULT_OK&&data!=null){
-            source=data.getData();if(source==null)return;
+            batchQueue.clear();batchDone=0;
+            if(batchMode&&data.getClipData()!=null){for(int x=0;x<data.getClipData().getItemCount();x++){Uri u=data.getClipData().getItemAt(x).getUri();if(u!=null)batchQueue.add(u);}}
+            source=batchQueue.isEmpty()?data.getData():batchQueue.removeFirst();if(source==null)return;
             try{getContentResolver().takePersistableUriPermission(source,data.getFlags()&Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(SecurityException ignored){}
-            filename="media";try(Cursor c=getContentResolver().query(source,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst()&&c.getString(0)!=null)filename=c.getString(0);}catch(Exception ignored){}
-            fileLabel.setText(filename);status.setText("Ready");refresh();
+            filename=displayName(source);
+            fileLabel.setText(filename+(batchMode?" · "+(batchQueue.size()+1)+" files":""));status.setText("Ready");refresh();
         }else if(req==22){
             if(result!=RESULT_OK||data==null||data.getData()==null){if(completed!=null)completed.delete();completed=null;status.setText("Output discarded");finishJob();return;}
             final Uri dest=data.getData();final File file=completed;
@@ -238,10 +256,10 @@ public class MediaActivity extends Activity {
             status.setText("Saving output…");cancel.setEnabled(false);
             worker.execute(()->{
                 String error=null;try{SafOutput.write(getContentResolver(),dest,()->new FileInputStream(file),file.length());}catch(Exception e){error=e.toString();}
-                final String msg=error;if(msg==null){file.delete();completed=null;}runOnUiThread(()->{status.setText(msg==null?"Output saved":"Save failed");if(msg!=null){details.setText(msg);new android.app.AlertDialog.Builder(this).setTitle("Save failed").setMessage(msg).setPositiveButton("Retry",(d,w)->{Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.setType(selected[5]);save.addCategory(Intent.CATEGORY_OPENABLE);save.putExtra(Intent.EXTRA_TITLE,basename(filename)+"."+selected[2]);startActivityForResult(save,22);}).setNegativeButton("Discard",(d,w)->{file.delete();completed=null;finishJob();}).setCancelable(false).show();}else finishJob();});
+                final String msg=error;if(msg==null){file.delete();completed=null;}runOnUiThread(()->{status.setText(msg==null?"Output saved":"Save failed");if(msg!=null){details.setText(msg);new android.app.AlertDialog.Builder(this).setTitle("Save failed").setMessage(msg).setPositiveButton("Retry",(d,w)->{Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT);save.setType(selected[5]);save.addCategory(Intent.CATEGORY_OPENABLE);save.putExtra(Intent.EXTRA_TITLE,basename(filename)+"."+selected[2]);startActivityForResult(save,22);}).setNegativeButton("Discard",(d,w)->{file.delete();completed=null;finishJob();}).setCancelable(false).show();}else nextBatch();});
             });
         }
     }
-    @Override public void onBackPressed(){if(busy){new android.app.AlertDialog.Builder(this).setTitle("Cancel conversion?").setNegativeButton("Continue",null).setPositiveButton("Cancel",(d,w)->{cancelled=true;nativeCancel();}).show();}else super.onBackPressed();}
+    @Override public void onBackPressed(){if(busy){new android.app.AlertDialog.Builder(this).setTitle("Cancel conversion?").setNegativeButton("Continue",null).setPositiveButton("Cancel",(d,w)->{cancelled=true;batchQueue.clear();nativeCancel();}).show();}else super.onBackPressed();}
     @Override protected void onDestroy(){if(busy){cancelled=true;nativeCancel();}worker.shutdown();super.onDestroy();}
 }

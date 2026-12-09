@@ -14,7 +14,7 @@ mkdir -p build/classes build/dex build/native dist
 javac --release 8 -classpath "$ANDROID_JAR" -d build/classes $(find app/src -name '*.java')
 jar cf build/classes.jar -C build/classes .
 "$BT/d8" --min-api 24 --lib "$ANDROID_JAR" --output build/dex build/classes.jar
-"$CLANG" -O2 -fPIC -shared -I"$FF/include" native/diagnostic.c native/transcode.c -L"$FF/lib" \
+"$CLANG" -O2 -fPIC -shared -I"$FF/include" native/diagnostic.c native/transcode.c native/tools.c -L"$FF/lib" \
  -Wl,--no-undefined -Wl,-z,max-page-size=16384 -lavdevice -lavfilter -lavformat -lavcodec -lswscale -lswresample -lavutil -lc++_shared -ldl -lm -o build/native/libdiagnostic.so
 "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded build/native/libdiagnostic.so
 "$BT/aapt2" link -I "$ANDROID_JAR" --manifest app/AndroidManifest.xml -o build/base-unsigned.apk
