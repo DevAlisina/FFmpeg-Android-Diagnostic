@@ -10,8 +10,10 @@ public class ToolboxActivity extends Activity {
   Button b=new Button(this);b.setAllCaps(false);b.setText(title);root.addView(b);root.addView(label);label.setPadding(12,0,12,14);
   b.setOnClickListener(v->{Intent i=new Intent(this,cls);if(mode!=null)i.putExtra("tool",mode);startActivity(i);});
  }
- @Override public void onCreate(Bundle b){super.onCreate(b);ScrollView sc=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(20,20,20,20);sc.addView(root);setContentView(sc);
+ @Override public void onCreate(Bundle b){super.onCreate(b);OnlineUpdate.cleanup(this);ScrollView sc=new ScrollView(this);LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(20,20,20,20);sc.addView(root);setContentView(sc);
  TextView t=new TextView(this);t.setText("Media toolbox");t.setTextSize(26);root.addView(t);
+ Button update=new Button(this);update.setText("App update");update.setAllCaps(false);root.addView(update);update.setOnClickListener(v->Updater.choose(this));
+ Button settings=new Button(this);settings.setText("Settings");settings.setAllCaps(false);root.addView(settings);settings.setOnClickListener(v->OnlineUpdate.settings(this));
  entry(root,"Player","Playback, tracks, subtitles and speed",PlayerActivity.class,null);
  entry(root,"Media inspector","Container, streams and metadata",InspectorActivity.class,"inspect");
  entry(root,"Converter","Codecs, containers and advanced options",MediaActivity.class,null);
@@ -26,4 +28,5 @@ public class ToolboxActivity extends Activity {
  entry(root,"Stream preview","Play a network stream",InspectorActivity.class,"stream");
  entry(root,"Diagnostics","SDK and hardware tests",MainActivity.class,null);
  }
+ @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==8&&result==RESULT_OK&&data!=null)Updater.install(this,data.getData(),OnlineUpdate.worker);}
 }

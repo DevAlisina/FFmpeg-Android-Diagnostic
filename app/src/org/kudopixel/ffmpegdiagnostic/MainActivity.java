@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         export=new Button(this); export.setText("Export JSON report"); export.setEnabled(false); root.addView(export);
         Button media=new Button(this);media.setText("Media converter");root.addView(media,2);
         media.setOnClickListener(v->startActivity(new Intent(this,MediaActivity.class)));
-        Button update=new Button(this); update.setText("Install base APK update"); root.addView(update);
+        Button update=new Button(this); update.setText("App update"); root.addView(update);
         update.setOnClickListener(v->Updater.choose(this));
         ScrollView sc=new ScrollView(this); output=new TextView(this); output.setTextIsSelectable(true); output.setTypeface(android.graphics.Typeface.MONOSPACE); output.setTextSize(12); output.setPadding(dp(8),dp(8),dp(8),dp(8)); sc.addView(output); root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
