@@ -1,3 +1,20 @@
 # FFmpeg Android Diagnostic
 
-Native-only Android diagnostic app for FFmpeg Android SDK.
+Native Android Java/JNI diagnostic app for the FFmpeg Android SDK. No Gradle or third-party application libraries. ARM64, Android API 24+, target 35.
+
+## Build and installation
+
+CI consumes the successful SDK run 48242037236 by default. The SDK artifact must remain available; if cross-repository GitHub authentication fails, the public nightly.link artifact download is tried. A future durable SDK release with a verified checksum is preferable to expiring artifacts. The APKs use the repository's ANDROID_DEBUG_KEYSTORE_B64 secret with standard Android debug keystore credentials. No keystore is generated or committed.
+
+- universal.apk: standalone installable fallback.
+- base.apk + engine.apk: install together using adb install-multiple base.apk engine.apk.
+- For later base-only edits with the same engine, package, signing key and versionCode, use adb install-multiple -r -p org.kudopixel.ffmpegdiagnostic base.apk. This is a partial install; ordinary file-manager APK installation is not equivalent. Test split installation on the actual device before relying on it. If versionCode or engine changes, install both splits together. VersionCode stays 1 during this development series.
+- Optional outer .xz or .7z downloads must be extracted before installing; CI retains the smaller alternative only if it beats the original. Signed bytes are verified after extraction. Already-compressed APKs may see negligible savings.
+
+## Diagnostics
+
+Inventory of the loaded FFmpeg libraries, versions, build flags, codecs, formats, filters, input protocols, MediaCodec capabilities, direct OpenCL platform/device properties and Vulkan physical-device properties/extensions. Full run tests a real OpenCL compute kernel with result checking, FFmpeg device initialization, synthetic CPU/OpenCL/Vulkan/libplacebo video filter graphs and H.264 software/MediaCodec encoding. Results include status, timings, frame counts, luma sums and encoded bytes. JSON export uses Android's document picker; no internet or storage permission required.
+
+Filter timing includes transfers and frame generation, not a pure GPU kernel benchmark. Luma sums are diagnostic only, not a rigorous pixel-equivalence test. Device tests may fail due to missing hardware capabilities. Decode round trips, sustained stability, comprehensive filter coverage, memory profiling and actual on-device split installation are not yet validated. This is a development diagnostic, not production certification.
+
+FFmpeg SDK is GPL v3 or later. The upstream license notices are included in the engine and standalone packages; corresponding SDK source/build scripts: https://github.com/DevAlisina/FFmpeg-Android-SDK/tree/52f729825c37c5e8572d398d15b2ff5e875b7356 . Diagnostic source is distributed under GPL-3.0-or-later.

@@ -1,0 +1,63 @@
+name: Build diagnostic APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sdk_run:
+        description: Successful public FFmpeg SDK workflow run ID
+        default: '48242037236'
+        type: string
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SDK_RUN: ${{ inputs.sdk_run || '48242037236' }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Obtain pinned SDK artifact
+        run: |
+          mkdir -p input sdk
+          # Public cross-repository artifact download; GitHub may require a
+          # read-authorized token. A public nightly endpoint is a fallback.
+          if ! gh run download "$SDK_RUN" -R DevAlisina/FFmpeg-Android-SDK -n ffmpeg-android-api24-arm64-v8a -D input; then
+            curl -fL --retry 3 "https://nightly.link/DevAlisina/FFmpeg-Android-SDK/actions/runs/$SDK_RUN/ffmpeg-android-api24-arm64-v8a.zip" -o input/sdk.zip
+            unzip -o input/sdk.zip -d input
+          fi
+          tar -xzf input/ffmpeg-android-api24-arm64-v8a.tar.gz -C sdk
+          grep -Fx 'abi=arm64-v8a' sdk/build-info/version.txt
+          grep -Fx 'api=24' sdk/build-info/version.txt
+          grep -Fx 'version=9.1' sdk/build-info/version.txt
+          test -f sdk/lib/libavutil.so
+          echo "FFMPEG_SDK=$PWD/sdk" >> "$GITHUB_ENV"
+      - name: Install SDK tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y p7zip-full xz-utils
+      - name: Build and sign APKs
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          test -n "$KEYSTORE_B64"
+          umask 077
+          export KEYSTORE="$RUNNER_TEMP/diagnostic-debug.keystore"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE"
+          bash scripts/build.sh
+      - name: Compress and verify
+        run: bash scripts/compress.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-arm64
+          path: dist/
+          compression-level: 0
+      - name: Publish prerelease
+        run: |
+          tag="diagnostic-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" dist/* --prerelease --target "$GITHUB_SHA" --title "Diagnostic build $GITHUB_RUN_NUMBER" --notes "ARM64 API 24. SDK run $SDK_RUN. Install universal.apk, or install base.apk and engine.apk together. For same-version split updates use adb install-multiple -r -p org.kudopixel.ffmpegdiagnostic base.apk. See README."
