@@ -20,12 +20,14 @@ public class MainActivity extends Activity {
     private TextView output, status;
     private Button run, export;
     private JSONObject report;
+    private byte[] exportSnapshot;
     private boolean loaded;
     private static native String nativeRun(boolean full);
     private static final String[] LIBS={"c++_shared","avutil","swresample","swscale","avcodec","avformat","avfilter","avdevice","diagnostic"};
     private int dp(int v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
+        if(b!=null)exportSnapshot=b.getByteArray("exportSnapshot");
         LinearLayout root=new LinearLayout(this); root.setOrientation(1); root.setPadding(dp(16),dp(16),dp(16),dp(12));
         root.setBackgroundColor(Color.rgb(245,247,250));
         TextView title=new TextView(this); title.setText("FFmpeg Diagnostic"); title.setTextSize(26); title.setTextColor(0xff142337); root.addView(title);
@@ -33,12 +35,14 @@ public class MainActivity extends Activity {
         run=new Button(this); run.setText("Run comprehensive tests"); root.addView(run);
         Button quick=new Button(this); quick.setText("Quick inventory"); root.addView(quick);
         export=new Button(this); export.setText("Export JSON report"); export.setEnabled(false); root.addView(export);
+        Button media=new Button(this);media.setText("Media converter");root.addView(media,2);
+        media.setOnClickListener(v->startActivity(new Intent(this,MediaActivity.class)));
         Button update=new Button(this); update.setText("Install base APK update"); root.addView(update);
         update.setOnClickListener(v->Updater.choose(this));
         ScrollView sc=new ScrollView(this); output=new TextView(this); output.setTextIsSelectable(true); output.setTypeface(android.graphics.Typeface.MONOSPACE); output.setTextSize(12); output.setPadding(dp(8),dp(8),dp(8),dp(8)); sc.addView(output); root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         run.setOnClickListener(v->start(true)); quick.setOnClickListener(v->start(false));
-        export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT); i.setType("application/json"); i.addCategory(Intent.CATEGORY_OPENABLE); i.putExtra(Intent.EXTRA_TITLE,"ffmpeg-diagnostic.json"); startActivityForResult(i,7);});
+        export.setOnClickListener(v->{if(report==null)return;try{exportSnapshot=report.toString(2).getBytes(StandardCharsets.UTF_8);}catch(JSONException e){status.setText("Report serialization failed");return;}Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT); i.setType("application/json"); i.addCategory(Intent.CATEGORY_OPENABLE); i.putExtra(Intent.EXTRA_TITLE,"ffmpeg-diagnostic.json"); i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);startActivityForResult(i,7);});
         start(false);
     }
     private boolean busy;
@@ -63,6 +67,7 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{report=result;try{output.setText(result.toString(2));}catch(JSONException e){output.setText(result.toString());}status.setText("Tests finished — inspect per-test results");busy=false;run.setEnabled(true);export.setEnabled(true);});
         });
     }
-    @Override protected void onActivityResult(int req,int code,Intent data){super.onActivityResult(req,code,data);if(req==8&&code==RESULT_OK&&data!=null){Updater.install(this,data.getData(),worker);return;}if(req==7&&code==RESULT_OK&&data!=null&&report!=null){try(OutputStream s=getContentResolver().openOutputStream(data.getData())){s.write(report.toString(2).getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Report saved",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,e.toString(),Toast.LENGTH_LONG).show();}}}
+    @Override protected void onActivityResult(int req,int code,Intent data){super.onActivityResult(req,code,data);if(req==8&&code==RESULT_OK&&data!=null){Updater.install(this,data.getData(),worker);return;}if(req==7&&code==RESULT_OK&&data!=null&&data.getData()!=null){final android.net.Uri uri=data.getData();byte[] bytes=exportSnapshot;if(bytes==null&&report!=null)bytes=report.toString().getBytes(StandardCharsets.UTF_8);final byte[] payload=bytes;if(payload==null||payload.length==0){status.setText("No report available");return;}worker.execute(()->{String error=null;try(OutputStream s=getContentResolver().openOutputStream(uri,"wt")){if(s==null)throw new IOException("Destination unavailable");s.write(payload);s.flush();}catch(Exception e){error=e.toString();}final String msg=error;runOnUiThread(()->status.setText(msg==null?"Report saved · "+payload.length+" bytes":"Export failed: "+msg));});}}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);if(exportSnapshot!=null&&exportSnapshot.length<500000)b.putByteArray("exportSnapshot",exportSnapshot);}
     @Override protected void onDestroy(){worker.shutdown();super.onDestroy();}
 }

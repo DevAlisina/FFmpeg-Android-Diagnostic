@@ -19,12 +19,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - name: Restore pinned FFmpeg SDK
+        uses: actions/cache@v4
+        with:
+          path: input/ffmpeg-android-api24-arm64-v8a.tar.gz
+          key: ffmpeg-sdk-arm64-api24-${{ env.SDK_RUN }}-v1
       - name: Obtain pinned SDK artifact
         run: |
           mkdir -p input sdk
           # Public cross-repository artifact download; GitHub may require a
           # read-authorized token. A public nightly endpoint is a fallback.
-          if ! gh run download "$SDK_RUN" -R DevAlisina/FFmpeg-Android-SDK -n ffmpeg-android-api24-arm64-v8a -D input; then
+          if [[ ! -s input/ffmpeg-android-api24-arm64-v8a.tar.gz ]] && ! gh run download "$SDK_RUN" -R DevAlisina/FFmpeg-Android-SDK -n ffmpeg-android-api24-arm64-v8a -D input; then
             curl -fL --retry 3 "https://nightly.link/DevAlisina/FFmpeg-Android-SDK/actions/runs/$SDK_RUN/ffmpeg-android-api24-arm64-v8a.zip" -o input/sdk.zip
             unzip -o input/sdk.zip -d input
           fi
@@ -57,10 +62,12 @@ jobs:
             mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
           fi
           manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
-          set +o pipefail
-          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
-          set -o pipefail
-          "$manager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
+          if [[ ! -f "$sdk/platforms/android-35/android.jar" || ! -x "$sdk/build-tools/35.0.0/aapt2" ]]; then
+            set +o pipefail
+            yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+            set -o pipefail
+            "$manager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
+          fi
           if [[ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
             curl -fL --retry 3 https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o "$RUNNER_TEMP/ndk.zip"
             unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
@@ -70,8 +77,10 @@ jobs:
           echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
-          sudo apt-get update -qq
-          sudo apt-get install -y p7zip-full xz-utils
+          if ! command -v 7z >/dev/null || ! command -v xz >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y p7zip-full xz-utils
+          fi
       - name: Build and sign APKs
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
