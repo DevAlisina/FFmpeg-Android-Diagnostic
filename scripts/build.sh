@@ -21,15 +21,22 @@ jar cf build/classes.jar -C build/classes .
 "$BT/aapt2" link -I "$ANDROID_JAR" --manifest app/EngineManifest.xml -o build/engine-unsigned.apk
 # Create a self-contained APK as a reliable fallback; also emit a native-only split.
 python3 - "$FF" <<'PY'
-import pathlib,sys,zipfile,shutil
+import pathlib,sys,zipfile,shutil,hashlib
 ff=pathlib.Path(sys.argv[1]); b=pathlib.Path("build")
 with zipfile.ZipFile(b/"base-unsigned.apk","a",zipfile.ZIP_DEFLATED,compresslevel=9) as z:
     z.write(b/"dex/classes.dex","classes.dex")
     z.write(b/"native/libdiagnostic.so","lib/arm64-v8a/libdiagnostic.so")
-shutil.copyfile(b/"base-unsigned.apk",b/"universal-unsigned.apk")
 libs=["avutil","swresample","swscale","avcodec","avformat","avfilter","avdevice","c++_shared"]
+digest=hashlib.sha256()
+for lib in libs:
+    digest.update((ff/"lib"/f"lib{lib}.so").read_bytes())
+engine_id=digest.hexdigest()
+with zipfile.ZipFile(b/"base-unsigned.apk","a",zipfile.ZIP_DEFLATED) as z:
+    z.writestr("assets/engine-id.txt",engine_id)
+shutil.copyfile(b/"base-unsigned.apk",b/"universal-unsigned.apk")
 for apk in ["engine","universal"]:
     with zipfile.ZipFile(b/f"{apk}-unsigned.apk","a",zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+        if apk=="engine": z.writestr("assets/engine-split-id.txt",engine_id)
         for lib in libs:
             p=ff/"lib"/f"lib{lib}.so"
             z.write(p,"lib/arm64-v8a/"+p.name)

@@ -34,10 +34,42 @@ jobs:
           grep -Fx 'version=9.1' sdk/build-info/version.txt
           test -f sdk/lib/libavutil.so
           echo "FFMPEG_SDK=$PWD/sdk" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore Android tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/diagnostic-android-sdk
+            ${{ runner.temp }}/android-ndk-r28c
+          key: diagnostic-android-sdk35-ndk-r28c-v1
       - name: Install SDK tools
         run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" >/dev/null
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/diagnostic-android-sdk"
+          ndk="$RUNNER_TEMP/android-ndk-r28c"
+          mkdir -p "$sdk/cmdline-tools"
+          if [[ ! -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]]; then
+            curl -fL --retry 3 https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o "$RUNNER_TEMP/cmdline.zip"
+            unzip -q "$RUNNER_TEMP/cmdline.zip" -d "$sdk/cmdline-tools"
+            mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+          fi
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses >/dev/null
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" "platforms;android-35" "build-tools;35.0.0"
+          if [[ ! -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+            curl -fL --retry 3 https://dl.google.com/android/repository/android-ndk-r28c-linux.zip -o "$RUNNER_TEMP/ndk.zip"
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+          fi
+          test -x "$sdk/build-tools/35.0.0/aapt2"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           sudo apt-get update -qq
           sudo apt-get install -y p7zip-full xz-utils
       - name: Build and sign APKs

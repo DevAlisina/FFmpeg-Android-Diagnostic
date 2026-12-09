@@ -33,6 +33,8 @@ public class MainActivity extends Activity {
         run=new Button(this); run.setText("Run comprehensive tests"); root.addView(run);
         Button quick=new Button(this); quick.setText("Quick inventory"); root.addView(quick);
         export=new Button(this); export.setText("Export JSON report"); export.setEnabled(false); root.addView(export);
+        Button update=new Button(this); update.setText("Install base APK update"); root.addView(update);
+        update.setOnClickListener(v->Updater.choose(this));
         ScrollView sc=new ScrollView(this); output=new TextView(this); output.setTextIsSelectable(true); output.setTypeface(android.graphics.Typeface.MONOSPACE); output.setTextSize(12); output.setPadding(dp(8),dp(8),dp(8),dp(8)); sc.addView(output); root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         run.setOnClickListener(v->start(true)); quick.setOnClickListener(v->start(false));
@@ -61,6 +63,6 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{report=result;try{output.setText(result.toString(2));}catch(JSONException e){output.setText(result.toString());}status.setText("Tests finished — inspect per-test results");busy=false;run.setEnabled(true);export.setEnabled(true);});
         });
     }
-    @Override protected void onActivityResult(int req,int code,Intent data){super.onActivityResult(req,code,data);if(req==7&&code==RESULT_OK&&data!=null&&report!=null){try(OutputStream s=getContentResolver().openOutputStream(data.getData())){s.write(report.toString(2).getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Report saved",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,e.toString(),Toast.LENGTH_LONG).show();}}}
+    @Override protected void onActivityResult(int req,int code,Intent data){super.onActivityResult(req,code,data);if(req==8&&code==RESULT_OK&&data!=null){Updater.install(this,data.getData(),worker);return;}if(req==7&&code==RESULT_OK&&data!=null&&report!=null){try(OutputStream s=getContentResolver().openOutputStream(data.getData())){s.write(report.toString(2).getBytes(StandardCharsets.UTF_8));Toast.makeText(this,"Report saved",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(this,e.toString(),Toast.LENGTH_LONG).show();}}}
     @Override protected void onDestroy(){worker.shutdown();super.onDestroy();}
 }

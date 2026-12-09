@@ -9,6 +9,7 @@ CI consumes the successful SDK run 48242037236 by default. The SDK artifact must
 - universal.apk: standalone installable fallback.
 - base.apk + engine.apk: install together using adb install-multiple base.apk engine.apk.
 - For later base-only edits with the same engine, package, signing key and versionCode, use adb install-multiple -r -p org.kudopixel.ffmpegdiagnostic base.apk. This is a partial install; ordinary file-manager APK installation is not equivalent. Test split installation on the actual device before relying on it. If versionCode or engine changes, install both splits together. VersionCode stays 1 during this development series.
+- In-app base updater: install both splits initially, then select the new base APK using Install base APK update. Android requires installation permission and user confirmation. The updater checks package, versionCode, signature and SHA-256 engine identity before submitting an inherit-existing session. Standalone APK installations cannot use this feature. Actual MIUI behavior still needs testing.
 - Optional outer .xz or .7z downloads must be extracted before installing; CI retains the smaller alternative only if it beats the original. Signed bytes are verified after extraction. Already-compressed APKs may see negligible savings.
 
 ## Diagnostics
