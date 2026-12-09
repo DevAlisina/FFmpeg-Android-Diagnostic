@@ -27,3 +27,7 @@ The Base contains a direct libavformat/libavcodec/libswscale/libswresample pipel
 ## Update and document I/O
 
 The installer closes its APK stream exactly once before committing the session, and reports the failing stage. SAF exports use an owned ParcelFileDescriptor stream and retry supported write modes. If an older installed updater fails, bootstrap this Base using `adb install-multiple -r -p org.kudopixel.ffmpegdiagnostic base.apk` while retaining the engine split. The new updater cannot repair itself before installation. Device validation is required.
+
+## Advanced conversion
+
+Custom container and encoder selectors enumerate the installed FFmpeg registry. Encoder/muxer private AVOptions are discovered at runtime; options are applied via dictionaries and unconsumed options fail explicitly. Single-input CPU filter chains, stream indices, approximate frame-level trimming, audio sample rate/channels, pixel format, GOP, threads and metadata copying are configurable. Hardware-specific encoder options are exposed when registered, but device support is not guaranteed. This is not full CLI parity: multi-input graphs, GPU frame negotiation, precise sample-level trimming, subtitle mapping and arbitrary protocols are not implemented. Filter browser includes registered filters, some of which require unsupported graph topology or hardware contexts.
