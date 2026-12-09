@@ -22,6 +22,7 @@ public class PlayerActivity extends Activity {
  private PlayerIcon play;
  private FrameLayout root,canvas,top,bottom; private PlayerIcon center; private TextView filename,info,hud; private SurfaceView surface; private boolean controls=true,infoOn,foreground=true,external; private int vw,vh,rotation,gesture,initialPos,targetPos; private float downX,downY,initialLevel; private long lastSeek; private AudioManager audioManager; private String mediaName="Player",technical=""; private final Runnable hide=()->{if(prepared&&player!=null&&player.isPlaying()&&!dragging&&gesture==0)setControls(false);};
  private final Runnable clearHud=()->hud.setVisibility(View.GONE);
+ private StyledSubtitleView styled; private File styledFile,embeddedFile,fontsDir; private int subtitleRequest,styledTrack=-1; private boolean styledActive;
  private static native String nativeTextSubtitle(String input,String output);
  private final Handler handler=new Handler(Looper.getMainLooper());
  private final ExecutorService io=Executors.newSingleThreadExecutor();
@@ -38,10 +39,12 @@ public class PlayerActivity extends Activity {
  @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus)immersive();}
  @Override public void onCreate(Bundle state){
   super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);immersive();
+  fontsDir=new File(getCacheDir(),"subtitle-fonts");if(!fontsDir.isDirectory())fontsDir=null;
   audioManager=(AudioManager)getSystemService(AUDIO_SERVICE);setVolumeControlStream(AudioManager.STREAM_MUSIC);
   root=new FrameLayout(this);root.setBackgroundColor(0xff000000);setContentView(root);
   canvas=new FrameLayout(this);root.addView(canvas,place(-1,-1,Gravity.CENTER));
   surface=new SurfaceView(this);canvas.addView(surface,place(-1,-1,Gravity.CENTER));
+  styled=new StyledSubtitleView(this);canvas.addView(styled,place(-1,-1,Gravity.CENTER));
   surface.getHolder().addCallback(new SurfaceHolder.Callback(){public void surfaceCreated(SurfaceHolder h){holder=h;if(player!=null)player.setDisplay(h);else if(source!=null)open(source);}public void surfaceChanged(SurfaceHolder h,int f,int w,int t){}public void surfaceDestroyed(SurfaceHolder h){holder=null;if(player!=null)player.setDisplay(null);}});
   canvas.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->fitVideo());
   subtitle=text("",20);subtitle.setGravity(Gravity.CENTER);subtitle.setShadowLayer(dp(3),1,2,0xff000000);subtitle.setPadding(dp(16),0,dp(16),0);FrameLayout.LayoutParams sp=place(-1,-2,Gravity.BOTTOM);sp.bottomMargin=dp(20);root.addView(subtitle,sp);
@@ -59,13 +62,13 @@ public class PlayerActivity extends Activity {
   status=text("Select media",14);status.setGravity(Gravity.CENTER);FrameLayout.LayoutParams st=place(-2,-2,Gravity.CENTER);st.topMargin=dp(120);root.addView(status,st);status.setOnClickListener(v->pick(31,"*/*"));
   info=text("",12);info.setTypeface(android.graphics.Typeface.MONOSPACE);info.setPadding(dp(10),dp(8),dp(10),dp(8));info.setBackgroundColor(0xaa000000);FrameLayout.LayoutParams ip=place(-2,-2,Gravity.TOP|Gravity.LEFT);ip.topMargin=dp(66);ip.leftMargin=dp(12);root.addView(info,ip);info.setVisibility(View.GONE);
   hud=text("",18);hud.setGravity(Gravity.CENTER);hud.setPadding(dp(18),dp(12),dp(18),dp(12));hud.setBackground(circle(0xbb202124));root.addView(hud,place(-2,-2,Gravity.CENTER));hud.setVisibility(View.GONE);
-  source=getIntent().getData();if(source!=null&&holder!=null)open(source);else if(source==null)pick(31,"*/*");handler.post(tick);
+  handler.post(styledTick);source=getIntent().getData();if(source!=null&&holder!=null)open(source);else if(source==null)pick(31,"*/*");handler.post(tick);
  }
  private android.graphics.drawable.GradientDrawable circle(int color){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(color);d.setCornerRadius(dp(24));return d;}
  private void setControls(boolean visible){controls=visible;for(View v:new View[]{top,bottom,center}){v.animate().cancel();if(visible){v.setVisibility(View.VISIBLE);v.animate().alpha(1f).setDuration(150).start();}else v.animate().alpha(0f).setDuration(180).withEndAction(()->{if(!controls)v.setVisibility(View.GONE);}).start();}FrameLayout.LayoutParams sp=(FrameLayout.LayoutParams)subtitle.getLayoutParams();sp.bottomMargin=dp(visible?96:20);subtitle.setLayoutParams(sp);}
  private void showControls(){setControls(true);handler.removeCallbacks(hide);handler.postDelayed(hide,3500);}
  private void message(String s){hud.setText(s);hud.setVisibility(View.VISIBLE);handler.removeCallbacks(clearHud);handler.postDelayed(clearHud,900);}
- private void fitVideo(){if(canvas==null||vw<=0||vh<=0||canvas.getWidth()==0)return;int w=canvas.getWidth(),h=canvas.getHeight();float ratio=(float)vw/vh;int sw=w,sh=h;if(!aspect){if(w/(float)h>ratio)sw=Math.round(h*ratio);else sh=Math.round(w/ratio);}FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)surface.getLayoutParams();if(p.width!=sw||p.height!=sh){p.width=sw;p.height=sh;surface.setLayoutParams(p);}}
+ private void fitVideo(){if(canvas==null||vw<=0||vh<=0||canvas.getWidth()==0)return;int w=canvas.getWidth(),h=canvas.getHeight();float ratio=(float)vw/vh;int sw=w,sh=h;if(!aspect){if(w/(float)h>ratio)sw=Math.round(h*ratio);else sh=Math.round(w/ratio);}FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)surface.getLayoutParams();if(p.width!=sw||p.height!=sh){p.width=sw;p.height=sh;surface.setLayoutParams(p);}FrameLayout.LayoutParams sp=(FrameLayout.LayoutParams)styled.getLayoutParams();if(sp.width!=sw||sp.height!=sh){sp.width=sw;sp.height=sh;styled.setLayoutParams(sp);}}
  private void orient(){if(vw>0&&vh>0){int wanted=vw>vh?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;if(getRequestedOrientation()!=wanted)setRequestedOrientation(wanted);}fitVideo();}
  private void scrub(int pos,boolean exact){if(!prepared)return;int duration=player.getDuration();if(duration<=0)return;pos=Math.max(0,Math.min(duration,pos));long now=SystemClock.uptimeMillis();if(!exact&&now-lastSeek<120)return;lastSeek=now;try{if(Build.VERSION.SDK_INT>=26)player.seekTo(pos,exact?MediaPlayer.SEEK_CLOSEST:MediaPlayer.SEEK_CLOSEST_SYNC);else player.seekTo(pos);}catch(Exception ignored){}}
  private boolean gestures(android.view.MotionEvent e){
@@ -93,14 +96,14 @@ public class PlayerActivity extends Activity {
  private boolean aspect;
  private void pick(int req,String mime){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType(mime);i.addCategory(Intent.CATEGORY_OPENABLE);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,req);}
  private void open(Uri u){
-  release();source=u;prepared=false;external=false;subtitle.setText("");cues=Collections.emptyList();technical="";mediaName=name(u);filename.setText(mediaName);status.setVisibility(View.VISIBLE);status.setText("Opening media…");showControls();int g=++generation;if("content".equals(u.getScheme()))probe(u,g);
+  clearStyled();if(embeddedFile!=null){embeddedFile.delete();embeddedFile=null;}release();source=u;prepared=false;external=false;subtitle.setText("");cues=Collections.emptyList();technical="";mediaName=name(u);filename.setText(mediaName);status.setVisibility(View.VISIBLE);status.setText("Opening media…");showControls();int g=++generation;if("content".equals(u.getScheme()))probe(u,g);
   try{
    MediaPlayer p=new MediaPlayer();player=p;p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build());p.setDataSource(this,u);if(holder!=null)p.setDisplay(holder);
    p.setOnPreparedListener(x->{if(player!=x)return;prepared=true;status.setVisibility(View.GONE);vw=x.getVideoWidth();vh=x.getVideoHeight();orient();x.setVolume(volume,volume);x.start();applySpeed();if(!foreground)x.pause();play.setKind(foreground?"pause":"play");showControls();});
    p.setOnVideoSizeChangedListener((x,w,h)->{if(x==player&&w>0&&h>0){vw=w;vh=h;orient();}});
    p.setOnCompletionListener(x->{play.setKind("play");showControls();});
    p.setOnErrorListener((x,w,e)->{prepared=false;status.setVisibility(View.VISIBLE);status.setText("Playback error ("+w+", "+e+")");showControls();return true;});
-   p.setOnTimedTextListener((x,t)->{if(!external)subtitle.setText(t==null?"":t.getText());});
+   p.setOnTimedTextListener((x,t)->{if(!external&&!styledActive)subtitle.setText(t==null?"":t.getText());});
    p.prepareAsync();
   }catch(Exception e){status.setVisibility(View.VISIBLE);status.setText(e.toString());release();}
  }
@@ -110,8 +113,8 @@ public class PlayerActivity extends Activity {
  private String time(long ms){return String.format(Locale.US,"%02d:%02d:%02d",ms/3600000,(ms/60000)%60,(ms/1000)%60);}
  private final Runnable tick=new Runnable(){public void run(){if(prepared&&player!=null)try{int pos=player.getCurrentPosition(),dur=player.getDuration();if(!dragging){seek.setProgress(dur>0?(int)(10000L*pos/dur):0);clock.setText(time(pos)+" / "+time(dur));}if(external){String s="";long t=pos-subtitleOffset;for(Cue c:cues){if(c.start>t)break;if(c.end>t)s=c.text;}subtitle.setText(s);}updateInfo();}catch(Exception ignored){}handler.postDelayed(this,200);}};
  private void tracks(int type){if(!prepared)return;MediaPlayer.TrackInfo[] list=player.getTrackInfo();ArrayList<String> labels=new ArrayList<>();ArrayList<Integer> indices=new ArrayList<>();for(int i=0;i<list.length;i++){int t=list[i].getTrackType();if(t==type||(type==MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT&&t==MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_SUBTITLE)){labels.add("Track "+i+" · "+list[i].getLanguage());indices.add(i);}}
- if(labels.isEmpty()){message("No matching tracks");return;}new AlertDialog.Builder(this).setTitle(type==2?"Audio tracks":"Subtitle tracks").setItems(labels.toArray(new String[0]),(d,n)->{try{player.selectTrack(indices.get(n));if(type!=2){external=false;cues=Collections.emptyList();subtitle.setText("");}message(labels.get(n));}catch(Exception e){status.setText(e.toString());}}).show();}
- private void subtitleMenu(){new AlertDialog.Builder(this).setTitle("Subtitles").setItems(new String[]{"Embedded tracks","Open subtitle file","Disable","Timing offset"},(d,n)->{if(n==0)tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT);if(n==1)pick(32,"*/*");if(n==2){external=false;cues=Collections.emptyList();subtitle.setText("");if(prepared)try{for(int type:new int[]{3,4}){int i=player.getSelectedTrack(type);if(i>=0)player.deselectTrack(i);}}catch(Exception ignored){}}if(n==3){EditText e=new EditText(this);e.setInputType(4098);e.setText(""+subtitleOffset);new AlertDialog.Builder(this).setTitle("Offset (milliseconds)").setView(e).setPositiveButton("Apply",(a,b)->{try{subtitleOffset=Integer.parseInt(e.getText().toString());}catch(Exception ignored){}}).setNegativeButton("Cancel",null).show();}}).show();}
+ if(labels.isEmpty()){message("No matching tracks");return;}new AlertDialog.Builder(this).setTitle(type==2?"Audio tracks":"Subtitle tracks").setItems(labels.toArray(new String[0]),(d,n)->{try{player.selectTrack(indices.get(n));if(type!=2){clearStyled();external=false;cues=Collections.emptyList();subtitle.setText("");}message(labels.get(n));}catch(Exception e){status.setText(e.toString());}}).show();}
+ private void subtitleMenu(){new AlertDialog.Builder(this).setTitle("Subtitles").setItems(new String[]{"Embedded tracks","Open subtitle file","Disable","Timing offset","Styled tracks (ASS / SSA)","Add subtitle font"},(d,n)->{if(n==0)tracks(MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_TIMEDTEXT);if(n==1)pick(32,"*/*");if(n==2){clearStyled();external=false;cues=Collections.emptyList();subtitle.setText("");if(prepared)try{for(int type:new int[]{3,4}){int i=player.getSelectedTrack(type);if(i>=0)player.deselectTrack(i);}}catch(Exception ignored){}}if(n==4)embeddedTracks();if(n==5)pick(33,"*/*");if(n==3){EditText e=new EditText(this);e.setInputType(4098);e.setText(""+subtitleOffset);new AlertDialog.Builder(this).setTitle("Offset (milliseconds)").setView(e).setPositiveButton("Apply",(a,b)->{try{subtitleOffset=Integer.parseInt(e.getText().toString());}catch(Exception ignored){}}).setNegativeButton("Cancel",null).show();}}).show();}
  private void speedMenu(){String[] names={"0.25×","0.5×","0.75×","1×","1.25×","1.5×","2×"};float[] values={.25f,.5f,.75f,1,1.25f,1.5f,2};new AlertDialog.Builder(this).setTitle("Playback speed").setItems(names,(d,n)->{speed=values[n];if(prepared&&player.isPlaying())applySpeed();}).show();}
  private void volumeMenu(){SeekBar s=new SeekBar(this);s.setMax(100);s.setProgress((int)(volume*100));new AlertDialog.Builder(this).setTitle("Volume").setView(s).setPositiveButton("Apply",(d,n)->{volume=s.getProgress()/100f;if(prepared)player.setVolume(volume,volume);}).show();}
  private static long timestamp(String s){String[] x=s.trim().replace(',','.').split(":");double t=0;for(String a:x)t=t*60+Double.parseDouble(a);return Math.round(t*1000);}
@@ -127,9 +130,40 @@ public class PlayerActivity extends Activity {
    try(InputStream s=new FileInputStream(out);ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=s.read(buf))!=-1){if(b.size()+n>8*1024*1024)throw new IOException("Subtitle output too large");b.write(buf,0,n);}return b.toString("UTF-8").replace("\r","");}
   }catch(LinkageError e){throw new IOException("Subtitle decoder unavailable",e);}finally{if(in!=null)in.delete();if(out!=null)out.delete();}
  }
- @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();if(req==31){open(uri); }if(req==32){int g=generation;io.execute(()->{try{List<Cue> c=parse(uri);runOnUiThread(()->{if(g==generation&&!isDestroyed()){external=true;cues=c;message(c.size()+" subtitle cues");}});}catch(Exception e){runOnUiThread(()->message(e.getMessage()==null?"Subtitle load failed":e.getMessage()));}});}}
+
+ private final Runnable styledTick=new Runnable(){public void run(){if(styledActive&&prepared&&player!=null&&foreground)try{styled.render((long)player.getCurrentPosition()-subtitleOffset);}catch(Exception ignored){}handler.postDelayed(this,40);}};
+ private void clearStyled(){subtitleRequest++;styledActive=false;if(styled!=null)styled.clear();if(styledFile!=null&&styledFile!=embeddedFile){styledFile.delete();}styledFile=null;styledTrack=-1;}
+ private File stage(Uri uri,String suffix,long limit)throws IOException{
+  File f=File.createTempFile("styled- ",suffix,getCacheDir());try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(f)){if(in==null)throw new IOException("File unavailable");byte[] b=new byte[65536];int n;long total=0;while((n=in.read(b))!=-1){total+=n;if(total>limit)throw new IOException("File exceeds size limit");out.write(b,0,n);}return f;}catch(IOException|RuntimeException e){f.delete();throw e;}
+ }
+ private void selectStyled(File f,int track){
+  if(styledFile!=f)clearStyled();styledFile=f;styledTrack=track;styledActive=true;external=false;cues=Collections.emptyList();subtitle.setText("");if(prepared)try{for(int type:new int[]{3,4}){int selected=player.getSelectedTrack(type);if(selected>=0)player.deselectTrack(selected);}}catch(Exception ignored){}
+  styled.configure(f,fontsDir,track,vw,vh,error->{if(error!=null){styledActive=false;message("Subtitle renderer: "+error);}else message("Styled subtitles");});
+ }
+ private void embeddedTracks(){
+  if(source==null||!"content".equals(source.getScheme())){message("Local media required");return;}
+  final Uri uri=source;final int g=generation,request=++subtitleRequest;final File existing=embeddedFile;message("Reading subtitle tracks…");
+  io.execute(()->{File f=null;try{StyledSubtitleView.load();f=existing!=null?existing:stage(uri,".mkv",Long.MAX_VALUE);org.json.JSONArray arr=new org.json.JSONArray(StyledSubtitleView.nativeTracks(f.getPath()));final File result=f;runOnUiThread(()->{if(g!=generation||request!=subtitleRequest||isDestroyed()){if(result!=existing)result.delete();return;}embeddedFile=result;if(arr.length()==0){message("No ASS / SSA tracks");return;}String[] labels=new String[arr.length()];for(int i=0;i<labels.length;i++)labels[i]="Styled track "+arr.optJSONObject(i).optInt("index");new AlertDialog.Builder(this).setTitle("Styled subtitle tracks").setItems(labels,(dialog,i)->selectStyled(result,arr.optJSONObject(i).optInt("ordinal"))).show();});}catch(Exception|LinkageError e){if(f!=null&&f!=existing)f.delete();runOnUiThread(()->message("Subtitle scan failed: "+e.getMessage()));}});
+ }
+ private void loadSubtitle(Uri uri){
+  final int g=generation,request=++subtitleRequest;final String filename=name(uri).toLowerCase(Locale.ROOT);message("Loading subtitles…");
+  io.execute(()->{File f=null;try{
+   f=stage(uri,".ass",16*1024*1024);byte[] raw;try(InputStream in=new FileInputStream(f);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)bytes.write(buf,0,n);raw=bytes.toByteArray();}
+   boolean utf16=raw.length>=2&&((raw[0]==(byte)255&&raw[1]==(byte)254)||(raw[0]==(byte)254&&raw[1]==(byte)255));
+   String txt=new String(raw,utf16?java.nio.charset.StandardCharsets.UTF_16:java.nio.charset.StandardCharsets.UTF_8);
+   boolean ass=filename.endsWith(".ass")||filename.endsWith(".ssa")||txt.contains("[Script Info]")&&txt.contains("[Events]");
+   if(ass){try(OutputStream out=new FileOutputStream(f)){out.write(txt.replace("\ufeff","").getBytes(java.nio.charset.StandardCharsets.UTF_8));}final File ready=f;f=null;runOnUiThread(()->{if(g!=generation||request!=subtitleRequest||isDestroyed()){ready.delete();return;}selectStyled(ready,-1);});}
+   else {List<Cue> list=parse(uri);runOnUiThread(()->{if(g==generation&&request==subtitleRequest&&!isDestroyed()){clearStyled();external=true;cues=list;message(list.size()+" subtitle cues");}});}
+  }catch(Exception e){runOnUiThread(()->{if(g==generation&&request==subtitleRequest&&!isDestroyed())message("Subtitle load failed: "+e.getMessage());});}finally{if(f!=null)f.delete();}});
+ }
+ private void addFont(Uri uri){
+  final String n=name(uri).toLowerCase(Locale.ROOT);if(!(n.endsWith(".ttf")||n.endsWith(".otf")||n.endsWith(".ttc"))){message("Select a TTF, OTF or TTC font");return;}
+  io.execute(()->{File temp=null;try{File dir=new File(getCacheDir(),"subtitle-fonts");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Font directory unavailable");temp=stage(uri,n.substring(n.lastIndexOf('.')),32*1024*1024);File dest=new File(dir,temp.getName());if(!temp.renameTo(dest))throw new IOException("Font import failed");temp=null;runOnUiThread(()->{if(isDestroyed())return;fontsDir=dir;if(styledFile!=null)selectStyled(styledFile,styledTrack);else message("Font added");});}catch(Exception e){runOnUiThread(()->message(e.getMessage()));}finally{if(temp!=null)temp.delete();}});
+ }
+ @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(result!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();if(req==31){open(uri); }if(req==32)loadSubtitle(uri);if(req==33)addFont(uri);}
+
  @Override protected void onResume(){super.onResume();foreground=true;immersive();}
  @Override protected void onPause(){foreground=false;super.onPause();if(prepared&&player.isPlaying()){player.pause();play.setKind("play");}}
  private void release(){prepared=false;if(player!=null){player.release();player=null;}}
- @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);release();io.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);clearStyled();styled.close();if(embeddedFile!=null)embeddedFile.delete();release();io.shutdownNow();super.onDestroy();}
 }
